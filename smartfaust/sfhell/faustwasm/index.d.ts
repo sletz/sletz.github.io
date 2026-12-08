@@ -195,8 +195,8 @@ export interface AudioWorkletGlobalScope {
 	AudioWorkletProcessor: typeof AudioWorkletProcessor;
 }
 export interface InterfaceFFT {
-	forward(arr: ArrayLike<number> | ((arr: Float32Array) => any)): Float32Array;
-	inverse(arr: ArrayLike<number> | ((arr: Float32Array) => any)): Float32Array;
+	forward(arr: ArrayLike<number> | ((arr: Float32Array) => void)): Float32Array;
+	inverse(arr: ArrayLike<number> | ((arr: Float32Array) => void)): Float32Array;
 	dispose(): void;
 }
 export declare const InterfaceFFT: {
@@ -214,11 +214,11 @@ export declare const FFTUtils: {
 	/** Get a FFT interface constructor */
 	getFFT: () => Promise<typeof InterfaceFFT>;
 	/** Convert from FFTed (spectral) signal to three arrays for Faust processor's input, fft is readonly, real/imag/index length = *fftSize* / 2 + 1; fft length depends on the FFT implementation */
-	fftToSignal: (fft: Float32Array | Float64Array, real: Float32Array | Float64Array, imag?: Float32Array | Float64Array, index?: Float32Array | Float64Array) => any;
+	fftToSignal: (fft: Float32Array | Float64Array, real: Float32Array | Float64Array, imag?: Float32Array | Float64Array, index?: Float32Array | Float64Array) => void;
 	/** Convert from Faust processor's output to spectral data for Inversed FFT, real/imag are readonly, real/imag length = *fftSize* / 2 + 1; fft length depends on the FFT implementation */
-	signalToFFT: (real: Float32Array | Float64Array, imag: Float32Array | Float64Array, fft: Float32Array | Float64Array) => any;
+	signalToFFT: (real: Float32Array | Float64Array, imag: Float32Array | Float64Array, fft: Float32Array | Float64Array) => void;
 	/** Convert from Faust processor's output to direct audio output, real/imag are readonly, fft length = fftSize = (real/imag length - 1) * 2 */
-	signalToNoFFT: (real: Float32Array | Float64Array, imag: Float32Array | Float64Array, fft: Float32Array | Float64Array) => any;
+	signalToNoFFT: (real: Float32Array | Float64Array, imag: Float32Array | Float64Array, fft: Float32Array | Float64Array) => void;
 };
 interface AudioData$1 {
 	sampleRate: number;
@@ -420,6 +420,9 @@ export type PlotHandler = (plotted: Float32Array[] | Float64Array[], index: numb
 	data: any;
 }[]) => void;
 export type MetadataHandler = (key: string, value: string) => void;
+export type NonFiniteHandler = () => void;
+/** Receives the number of voices still sounding when it changes. */
+export type ActiveVoicesHandler = (count: number) => void;
 /**
  * A control write due at a known frame inside the next block.
  *
@@ -478,8 +481,8 @@ export declare class WasmAllocator {
 	constructor(memory: WebAssembly.Memory, offset: number);
 	/**
 	 * Allocates a block of memory of the specified size, returning the pointer to the
-	 * beginning of the block. The block is allocated at the current offset and the
-	 * offset is incremented by the size of the block.
+	 * beginning of the block. The block is allocated at the current offset, aligned on
+	 * 8 bytes, and the offset is incremented by the size of the block.
 	 *
 	 * @param sizeInBytes The size of the block to allocate in bytes.
 	 * @returns The offset (pointer) to the beginning of the allocated block.
@@ -518,11 +521,19 @@ export declare class WasmAllocator {
 }
 /**
  * Soundfile class to handle soundfile data in wasm memory.
+ *
+ * The structure is the one of architecture/faust/gui/Soundfile.h, laid out flat:
+ * 4 pointers (fBuffers, fLength, fSR, fOffset), then 3 int32 (fChannels, fParts, fIsDouble).
+ * The generated code reads channel 'chan' as 'chan % fChannels', so fBuffers only holds
+ * the fChannels real channels: a soundfile can be read with more channels than it has.
  */
 export declare class Soundfile {
 	/** Maximum number of soundfile parts. */
 	static get MAX_SOUNDFILE_PARTS(): number;
-	/** Maximum number of channels. */
+	/**
+	 * @deprecated channels are no more duplicated up to MAX_CHAN: the generated code
+	 * reads channel 'chan % fChannels'.
+	 */
 	static get MAX_CHAN(): number;
 	/** Maximum buffer size in frames. */
 	static get BUFFER_SIZE(): number;
@@ -538,9 +549,11 @@ export declare class Soundfile {
 	private readonly fPtrSize;
 	private readonly fIntSize;
 	private readonly fAllocator;
-	constructor(allocator: WasmAllocator, sampleSize: number, curChan: number, length: number, maxChan: number, totalParts: number);
+	/**
+	 * @param _maxChan - deprecated and ignored: only the curChan real channels are allocated
+	 */
+	constructor(allocator: WasmAllocator, sampleSize: number, curChan: number, length: number, _maxChan: number, totalParts: number);
 	private allocBuffers;
-	shareBuffers(curChan: number, maxChan: number): void;
 	copyToOut(part: number, maxChannels: number, offset: number, audioData: AudioData$1): void;
 	copyToOutReal32(maxChannels: number, offset: number, audioData: AudioData$1): void;
 	copyToOutReal64(maxChannels: number, offset: number, audioData: AudioData$1): void;
@@ -622,6 +635,28 @@ export interface IFaustBaseWebAudioDsp {
 	 */
 	getPlotHandler(): PlotHandler | null;
 	/**
+	 * Set the non-finite handler, and with it the non-finite guard: while a
+	 * handler is set, 'compute' replaces every NaN or infinite output sample with
+	 * 0, so nothing after the DSP is poisoned and no full-scale click reaches the
+	 * output, and the handler is called the first time it happens. Without one,
+	 * nothing is checked and the output is exactly what the DSP computed -- the
+	 * guard is opt-in, like 'dsp_me_checker' on the C++ side.
+	 *
+	 * The DSP's own state usually stays broken (a filter or a delay line does not
+	 * recover from a NaN), so the handler is the host's cue to say which DSP it
+	 * was. It is called once per DSP instance, not once per block; a host that
+	 * only wants the output cleared can pass a handler that does nothing.
+	 *
+	 * @param handler - the non-finite handler, or null to turn the guard off
+	 */
+	setNonFiniteHandler(handler: NonFiniteHandler | null): void;
+	/**
+	 * Get the non-finite handler.
+	 *
+	 * @return the current non-finite handler
+	 */
+	getNonFiniteHandler(): NonFiniteHandler | null;
+	/**
 	 * Return instance number of audio inputs.
 	 *
 	 * @return the instance number of audio inputs
@@ -652,13 +687,36 @@ export interface IFaustBaseWebAudioDsp {
 	/**
 	 * Handle untyped MIDI messages.
 	 *
+	 * Channel voice messages (notes, controllers, program change, pressure,
+	 * pitch bend) on another channel than the one given to `setMidiChannel`
+	 * are ignored.
+	 *
 	 * @param data - and arry of MIDI bytes
 	 */
 	midiMessage(data: number[] | Uint8Array): void;
 	/**
+	 * Receive only one MIDI channel in `midiMessage`.
+	 *
+	 * Real-time and SysEx messages are always received. The typed methods
+	 * (`keyOn`, `keyOff`, `ctrlChange`, `pitchWheel`) are calls of the host,
+	 * not MIDI input, and are not filtered: an on-screen keyboard keeps
+	 * playing whatever channel it sends on.
+	 *
+	 * The default is the `declare options "[midichannel:N]";` (or
+	 * `declare midichannel "N";`) metadata of the DSP, otherwise 0.
+	 *
+	 * @param channel - in 1..16, or 0 to receive all channels. Any other
+	 * value means 0.
+	 */
+	setMidiChannel(channel: number): void;
+	/**
+	 * Return the received MIDI channel, in 1..16, or 0 for all channels.
+	 */
+	getMidiChannel(): number;
+	/**
 	 * Handle MIDI ctrlChange messages.
 	 *
-	 * @param channel - the MIDI channel (0..15, not used for now)
+	 * @param channel - the MIDI channel (0..15)
 	 * @param ctrl - the MIDI controller number (0..127)
 	 * @param value - the MIDI controller value (0..127)
 	 */
@@ -666,7 +724,7 @@ export interface IFaustBaseWebAudioDsp {
 	/**
 	 * Handle MIDI pitchWheel messages.
 	 *
-	 * @param channel - the MIDI channel (0..15, not used for now)
+	 * @param channel - the MIDI channel (0..15)
 	 * @param value - the MIDI controller value (0..16383)
 	 */
 	pitchWheel(chan: number, value: number): void;
@@ -811,7 +869,7 @@ export interface IFaustPolyWebAudioDsp extends IFaustBaseWebAudioDsp {
 	/**
 	 * Handle MIDI keyOn messages.
 	 *
-	 * @param channel - the MIDI channel (0..15, not used for now)
+	 * @param channel - the MIDI channel (0..15), kept by the voice the note starts
 	 * @param pitch - the MIDI pitch value (0..127)
 	 * @param velocity - the MIDI velocity value (0..127)
 	 */
@@ -819,7 +877,8 @@ export interface IFaustPolyWebAudioDsp extends IFaustBaseWebAudioDsp {
 	/**
 	 * Handle MIDI keyOff messages.
 	 *
-	 * @param channel - the MIDI channel (0..15, not used for now)
+	 * @param channel - the MIDI channel (0..15): only a voice started on
+	 * this channel with this pitch is released
 	 * @param pitch - the MIDI pitch value (0..127)
 	 * @param velocity - the MIDI velocity value (0..127)
 	 */
@@ -830,6 +889,14 @@ export interface IFaustPolyWebAudioDsp extends IFaustBaseWebAudioDsp {
 	 * @param hard - whether to immediately stop notes or put them in release mode
 	 */
 	allNotesOff(hard: boolean): void;
+	/**
+	 * Return the number of voices still sounding: playing, in their release or
+	 * in legato. A released voice counts until it has died away.
+	 *
+	 * An AudioWorklet node returns the count the audio thread last reported,
+	 * at the end of the block in which it changed.
+	 */
+	getNumActiveVoices(): number;
 }
 /** As `IFaustMonoWebAudioNode`, with the notes timestamped too. */
 export interface IFaustPolyWebAudioNode extends IFaustPolyWebAudioDsp, AudioNode {
@@ -844,6 +911,8 @@ export declare class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
 	protected fOutputHandler: OutputParamHandler | null;
 	protected fInputHandler: InputParamHandler | null;
 	protected fComputeHandler: ComputeHandler | null;
+	protected fNonFiniteHandler: NonFiniteHandler | null;
+	protected fNonFiniteReported: boolean;
 	protected fPlotHandler: PlotHandler | null;
 	protected fCachedEvents: {
 		type: string;
@@ -910,9 +979,25 @@ export declare class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
 		min: number;
 		max: number;
 	}[][];
+	protected fMidiChannel: number;
 	protected fPathTable: {
 		[address: string]: number;
 	};
+	/** Paths already complained about, so the warning is not repeated. */
+	protected fUnknownPaths: Set<string>;
+	/**
+	 * Report a parameter path that is in no control's alias list.
+	 *
+	 * Silence here is expensive: the path is a typo, or one kept from an
+	 * older version of the DSP, and without a word the control simply does
+	 * nothing while the caller believes it worked. But this can be reached
+	 * from the audio thread, at the rate a host moves a slider, so each path
+	 * is reported once and then let through quietly.
+	 *
+	 * @param path - the path that was not found
+	 * @param action - what was done instead
+	 */
+	protected warnUnknownPath(path: string, action: string): void;
 	protected fUICallback: UIHandler;
 	protected fProcessing: boolean;
 	protected fDestroyed: boolean;
@@ -950,10 +1035,10 @@ export declare class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
 	 */
 	protected setBufferOffset(offset: number): void;
 	static remap(v: number, mn0: number, mx0: number, mn1: number, mx1: number): number;
-	static parseUI(ui: FaustUIDescriptor, callback: (item: FaustUIItem) => any): void;
-	static parseGroup(group: FaustUIGroup, callback: (item: FaustUIItem) => any): void;
-	static parseItems(items: FaustUIItem[], callback: (item: FaustUIItem) => any): void;
-	static parseItem(item: FaustUIItem, callback: (item: FaustUIItem) => any): void;
+	static parseUI(ui: FaustUIDescriptor, callback: (item: FaustUIItem) => void): void;
+	static parseGroup(group: FaustUIGroup, callback: (item: FaustUIItem) => void): void;
+	static parseItems(items: FaustUIItem[], callback: (item: FaustUIItem) => void): void;
+	static parseItem(item: FaustUIItem, callback: (item: FaustUIItem) => void): void;
 	/** Split the soundfile names and return an array of names */
 	static splitSoundfileNames(input: string): string[];
 	get hasAccInput(): boolean;
@@ -977,7 +1062,12 @@ export declare class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
 	 * @param url : the url of the soundfile
 	 */
 	private loadSoundfile;
-	createSoundfile(allocator: WasmAllocator, soundfileIdList: string[], soundfiles: LooseFaustDspFactory["soundfiles"], maxChan?: number): Soundfile;
+	/**
+	 * Create a soundfile holding the max number of channels of all its parts.
+	 *
+	 * @param _maxChan - deprecated and ignored
+	 */
+	createSoundfile(allocator: WasmAllocator, soundfileIdList: string[], soundfiles: LooseFaustDspFactory["soundfiles"], _maxChan?: number): Soundfile;
 	/**
 	 * Init soundfiles memory.
 	 *
@@ -998,8 +1088,39 @@ export declare class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
 	getComputeHandler(): ComputeHandler | null;
 	setPlotHandler(handler: PlotHandler | null): void;
 	getPlotHandler(): PlotHandler | null;
+	setNonFiniteHandler(handler: NonFiniteHandler | null): void;
+	getNonFiniteHandler(): NonFiniteHandler | null;
+	/**
+	 * With a non-finite handler set, replace every non-finite sample of the block
+	 * just computed with 0, and report the first one to the handler.
+	 *
+	 * A control the compiler cannot know -- a Q, a divisor -- can make Faust code
+	 * divide by zero. The NaN stays in the DSP's recursive state for good, and
+	 * handed on it would poison every stateful node after this one for good too.
+	 * Called on the DSP's own output channels, before they are copied or handed
+	 * to an output callback, so every path out of 'compute' is covered.
+	 */
+	protected clearNonFinite(): void;
 	getNumInputs(): number;
 	getNumOutputs(): number;
+	/**
+	 * Read the received MIDI channel from the DSP metadata:
+	 * `declare options "[midichannel:N]";` or `declare midichannel "N";`.
+	 *
+	 * Same rules as `MidiMeta::getChannel` in the C++ architecture files: an
+	 * invalid value is reported and means all channels.
+	 *
+	 * @param meta - the `meta` array of the DSP JSON
+	 * @returns the channel in 1..16, or 0 for all channels
+	 */
+	static parseMidiChannel(meta: FaustDspMeta["meta"] | undefined): number;
+	setMidiChannel(channel: number): void;
+	getMidiChannel(): number;
+	/**
+	 * Whether `midiMessage` receives the channel voice message whose status
+	 * byte is `status`. Real-time and SysEx messages (0xF0..0xFF) always are.
+	 */
+	protected acceptMidiStatus(status: number): boolean;
 	midiMessage(data: number[] | Uint8Array): void;
 	ctrlChange(channel: number, ctrl: number, value: number): void;
 	keyOn(channel: number, pitch: number, velocity: number): void;
@@ -1043,7 +1164,7 @@ export declare class FaustMonoWebAudioDsp extends FaustBaseWebAudioDsp implement
 	instanceResetUserInterface(): void;
 	private initMemory;
 	toString(): string;
-	compute(input: Float32Array[] | ((input: Float32Array[] | Float64Array[]) => any), output: Float32Array[] | ((output: Float32Array[] | Float64Array[]) => any), events?: FaustTimedEvent[]): boolean;
+	compute(input: Float32Array[] | ((input: Float32Array[] | Float64Array[]) => void), output: Float32Array[] | ((output: Float32Array[] | Float64Array[]) => void), events?: FaustTimedEvent[]): boolean;
 	metadata(handler: MetadataHandler): void;
 	getNumInputs(): number;
 	getNumOutputs(): number;
@@ -1072,6 +1193,7 @@ export declare class FaustWebAudioDspVoice {
 	fCurNote: number;
 	fNextNote: number;
 	fNextVel: number;
+	fChannel: number;
 	fDate: number;
 	fLevel: number;
 	constructor($dsp: number, api: IFaustDspInstance, inputItems: string[], pathTable: {
@@ -1099,10 +1221,17 @@ export declare class FaustPolyWebAudioDsp extends FaustBaseWebAudioDsp implement
 	private fAudioMixing;
 	private fAudioMixingHalf;
 	private fMixingBase;
+	/** Float view of the memory, kept from `initMemory` like `fHEAP32`. */
+	private fHEAPF;
 	private fVoiceTable;
 	private fSampleRate;
 	/** Voices whose crossfade this block already rendered in full. */
 	private fStolen;
+	/** The count last given to `fActiveVoicesHandler`. */
+	private fActiveVoices;
+	private fActiveVoicesHandler;
+	/** The level under which a released voice is freed (see the constructor). */
+	private fStopLevel;
 	/**
 	 * Render one slice: every live voice into the sum, then the effect.
 	 *
@@ -1123,14 +1252,29 @@ export declare class FaustPolyWebAudioDsp extends FaustBaseWebAudioDsp implement
 	/**
 	 * Render the stolen voices, each across the whole block.
 	 *
-	 * A steal is a crossfade: the voice plays the note it is losing over the
+	 * A steal is a hand-over: the voice plays the note it is losing over the
 	 * first half of the buffer, that half fades out, and the new note plays
-	 * the second half. The fade has to be half a block -- 64 frames -- rather
-	 * than half a slice, which late in the block would be a frame or two, or
-	 * nothing at all. So this runs before the slicing, and `fRenderSlice`
-	 * skips these voices.
+	 * the second half, faded in. Both fades are needed. `fadeOut` scales the
+	 * buffer, not the voice: after `keyOn` the DSP carries on from its live
+	 * state -- an envelope that never reached silence is still up -- so
+	 * without the fade-in the second half started at full level, a step on
+	 * every stolen note. On a monophonic patch whose voice never falls
+	 * silent that is a click on every note after the first (measured on a
+	 * long-release bass: 0, 0, 0, 0.1485, 0.2618 across the split).
+	 *
+	 * The fades have to be half a block -- 64 frames -- rather than half a
+	 * slice, which late in the block would be a frame or two, or nothing at
+	 * all. So this runs before the slicing, and `fRenderSlice` skips these
+	 * voices.
 	 */
 	private renderStolenVoices;
+	/**
+	 * Scale `count` frames of each channel at `$tables` from 1/count up to 1.
+	 *
+	 * The mixer has `fadeOut` in wasm; this is its counterpart on the JS
+	 * side, over the channel-pointer table the same way the mixer reads it.
+	 */
+	private fadeIn;
 	/**
 	 * Move the mixing tables along with the input and output ones.
 	 *
@@ -1140,7 +1284,16 @@ export declare class FaustPolyWebAudioDsp extends FaustBaseWebAudioDsp implement
 	 * `renderStolenVoices` uses it, and always with the whole block.
 	 */
 	private setMixingOffset;
-	constructor(instance: FaustPolyDspInstance, sampleRate: number, sampleSize: number, bufferSize: number, soundfiles: LooseFaustDspFactory["soundfiles"]);
+	/**
+	 * @param stopLevel - the level under which a released voice is freed, as a
+	 * linear amplitude (10^(dB/20)). It is compared to the RMS level of the
+	 * voice, measured on each block over all its output channels. Defaults to
+	 * `FaustWebAudioDspVoice.VOICE_STOP_LEVEL` (-90 dB). The accepted range is
+	 * ]0, 0.01], that is up to -40 dB included: any other value is rejected
+	 * with a warning, and the default is used. Same as the `stoplevel` of
+	 * `mydsp_poly` in the C++ poly-dsp.h.
+	 */
+	constructor(instance: FaustPolyDspInstance, sampleRate: number, sampleSize: number, bufferSize: number, soundfiles: LooseFaustDspFactory["soundfiles"], stopLevel?: number);
 	init(): void;
 	instanceInit(): void;
 	instanceClear(): void;
@@ -1173,9 +1326,18 @@ export declare class FaustPolyWebAudioDsp extends FaustBaseWebAudioDsp implement
 	getDescriptors(): FaustUIInputItem[];
 	midiMessage(data: number[] | Uint8Array): void;
 	ctrlChange(channel: number, ctrl: number, value: number): void;
+	private channelNotesOff;
 	keyOn(channel: number, pitch: number, velocity: number): void;
 	keyOff(channel: number, pitch: number, velocity: number): void;
 	allNotesOff(hard?: boolean): void;
+	getNumActiveVoices(): number;
+	/**
+	 * Call `handler` with the number of sounding voices after each block in
+	 * which it changed (see `getNumActiveVoices`). The AudioWorklet processor
+	 * uses it to keep its node's count up to date.
+	 */
+	setActiveVoicesHandler(handler: ActiveVoicesHandler | null): void;
+	getActiveVoicesHandler(): ActiveVoicesHandler | null;
 }
 /**
  * When a port message should take effect.
@@ -1231,6 +1393,11 @@ export interface FaustPolyAudioWorkletProcessorOptions extends FaustAudioWorklet
 	mixerModule: WebAssembly.Module;
 	voices: number;
 	effectFactory?: LooseFaustDspFactory;
+	/**
+	 * The level under which a released voice is freed, as a linear amplitude
+	 * (see the `FaustPolyWebAudioDsp` constructor). -90 dB when left out.
+	 */
+	stopLevel?: number;
 }
 export declare const getFaustAudioWorkletProcessor: <Poly extends boolean = false>(dependencies: FaustAudioWorkletProcessorDependencies<Poly>, faustData: FaustData, register?: boolean) => {
 	new (options: AudioWorkletNodeOptions): AudioWorkletProcessor;
@@ -1424,7 +1591,7 @@ export declare class FaustCompiler implements IFaustCompiler {
  *  For offline rendering.
  */
 export interface IFaustOfflineProcessor extends IFaustBaseWebAudioDsp {
-	render(inputs?: Float32Array[], length?: number, onUpdate?: (sample: number) => any): Float32Array[];
+	render(inputs?: Float32Array[], length?: number, onUpdate?: (sample: number) => void): Float32Array[];
 }
 export interface IFaustMonoOfflineProcessor extends IFaustOfflineProcessor, IFaustMonoWebAudioDsp {
 }
@@ -1448,10 +1615,14 @@ export declare class FaustOfflineProcessor<Poly extends boolean = false> {
 	getComputeHandler(): ComputeHandler | null;
 	setPlotHandler(handler: PlotHandler): void;
 	getPlotHandler(): PlotHandler | null;
+	setNonFiniteHandler(handler: NonFiniteHandler | null): void;
+	getNonFiniteHandler(): NonFiniteHandler | null;
 	getNumInputs(): number;
 	getNumOutputs(): number;
 	metadata(handler: MetadataHandler): void;
 	midiMessage(data: number[] | Uint8Array): void;
+	setMidiChannel(channel: number): void;
+	getMidiChannel(): number;
 	ctrlChange(chan: number, ctrl: number, value: number): void;
 	pitchWheel(chan: number, value: number): void;
 	keyOn(channel: number, pitch: number, velocity: number): void;
@@ -1485,7 +1656,7 @@ export declare class FaustOfflineProcessor<Poly extends boolean = false> {
 	 * @param onUpdate - a callback after each buffer calculated, with an argument "current sample"
 	 * @return an array of Float32Array with the rendered frames
 	 */
-	render(inputs?: Float32Array[], length?: number, onUpdate?: (sample: number) => any): Float32Array[];
+	render(inputs?: Float32Array[], length?: number, onUpdate?: (sample: number) => void): Float32Array[];
 }
 export declare class FaustMonoOfflineProcessor extends FaustOfflineProcessor<false> implements IFaustMonoWebAudioDsp {
 }
@@ -1493,6 +1664,20 @@ export declare class FaustPolyOfflineProcessor extends FaustOfflineProcessor<tru
 	keyOn(channel: number, pitch: number, velocity: number): void;
 	keyOff(channel: number, pitch: number, velocity: number): void;
 	allNotesOff(hard: boolean): void;
+	getNumActiveVoices(): number;
+}
+/**
+ * Where and how to show a diagram with {@link FaustSvgDiagrams.display}.
+ */
+export interface FaustSvgDisplayOptions {
+	/** the file to show, `process.svg` by default */
+	file?: string;
+	/** for a steppable diagram (`-sst`): the use of the diagram to show, the first by default */
+	use?: number;
+	/** for a steppable diagram: the (absolute) sample to show, the first by default */
+	n?: number;
+	/** called after each diagram is shown, the first and the ones links lead to */
+	onShow?: (svg: SVGSVGElement, file: string) => void;
 }
 export interface IFaustSvgDiagrams {
 	/**
@@ -1509,6 +1694,19 @@ export declare class FaustSvgDiagrams implements IFaustSvgDiagrams {
 	private compiler;
 	constructor(compiler: FaustCompiler);
 	from(name: string, code: string, args: string): Record<string, string>;
+	/**
+	 * Shows a diagram of a set produced by {@link from} in a container of the page, and follows
+	 * its links to the other diagrams of the set. With a steppable set (`-sst <n>` in the args
+	 * of `from`), the diagram's own player is started: values on the wires, stepping, table;
+	 * its links name the use of the target diagram, which is shown at the current sample.
+	 * Browser only.
+	 *
+	 * @param container - the element the diagram replaces the content of
+	 * @param svgs - the diagrams, as returned by {@link from}
+	 * @param options - which file, use and sample to show, and a callback
+	 * @returns the shown `<svg>` element
+	 */
+	static display(container: HTMLElement, svgs: Record<string, string>, options?: FaustSvgDisplayOptions): SVGSVGElement;
 }
 export interface IFaustCmajor {
 	/**
@@ -1527,7 +1725,8 @@ export declare class FaustCmajor implements IFaustCmajor {
 	compile(name: string, code: string, args: string): string;
 }
 export interface WavEncoderOptions {
-	bitDepth: number;
+	/** Defaults to 16; ignored when `float` is set, which forces 32. */
+	bitDepth?: number;
 	float?: boolean;
 	symmetric?: boolean;
 	shared?: boolean;
@@ -1549,7 +1748,7 @@ export interface WavDecoderOptions {
  * Code from https://github.com/mohayonao/wav-decoder
  */
 export declare class WavDecoder {
-	static decode(buffer: ArrayBuffer, options?: WavDecoderOptions): {
+	static decode(buffer: ArrayBufferLike, options?: WavDecoderOptions): {
 		numberOfChannels: number;
 		length: number;
 		sampleRate: number;
@@ -1589,7 +1788,7 @@ export declare class SoundfileReader {
 	 * @param dspMeta : the metadata
 	 * @returns : the URLs
 	 */
-	static findSoundfilesFromMeta(dspMeta: FaustDspMeta): LooseFaustDspFactory["soundfiles"];
+	static findSoundfilesFromMeta(dspMeta: FaustDspMeta): Record<string, AudioData$1 | null>;
 	/**
 	 * Fetch the soundfile.
 	 *
@@ -1628,15 +1827,30 @@ export declare class FaustAudioWorkletNode<Poly extends boolean = false> extends
 	#private;
 	protected fJSONDsp: FaustDspMeta;
 	protected fJSON: string;
+	/** Received MIDI channel, as last sent to the processor. */
+	protected fMidiChannel: number;
 	protected fInputsItems: string[];
 	protected fOutputHandler: OutputParamHandler | null;
 	protected fInputHandler: InputParamHandler | null;
 	protected fComputeHandler: ComputeHandler | null;
 	protected fPlotHandler: PlotHandler | null;
+	protected fNonFiniteHandler: NonFiniteHandler | null;
 	protected fUICallback: UIHandler;
 	protected fDescriptor: FaustUIInputItem[];
 	protected fCommunicator: FaustAudioWorkletNodeCommunicator;
 	protected fParamAliases: Record<string, string>;
+	/**
+	 * Values the DSP was given on the audio thread -- by a sensor mapping or
+	 * a MIDI controller -- after the node last wrote the same parameter.
+	 * Those writes do not touch the `AudioParam`, so `getParamValue` answers
+	 * from here first. A write of the node clears its entry.
+	 *
+	 * Last write wins in the order the node learns of them: a sensor write
+	 * the processor applied just before a `setParamValue` it had not yet
+	 * received, but reported after that call, is taken as the newer one
+	 * until the next write of either.
+	 */
+	protected fAudioThreadValues: Record<string, number>;
 	constructor(context: BaseAudioContext, name: string, factory: LooseFaustDspFactory, options?: Partial<FaustAudioWorkletNodeOptions<Poly>>);
 	protected handleMessageAux: (e: MessageEvent) => void;
 	private handleDeviceMotion;
@@ -1654,6 +1868,8 @@ export declare class FaustAudioWorkletNode<Poly extends boolean = false> extends
 	getComputeHandler(): ComputeHandler | null;
 	setPlotHandler(handler: PlotHandler | null): void;
 	getPlotHandler(): PlotHandler | null;
+	setNonFiniteHandler(handler: NonFiniteHandler | null): void;
+	getNonFiniteHandler(): NonFiniteHandler | null;
 	setupWamEventHandler(): void;
 	getNumInputs(): number;
 	getNumOutputs(): number;
@@ -1671,6 +1887,8 @@ export declare class FaustAudioWorkletNode<Poly extends boolean = false> extends
 	 * writes an `AudioParam`, and `setValueAtTime` throws on a negative time.
 	 */
 	midiMessage(data: number[] | Uint8Array, time?: number): void;
+	setMidiChannel(channel: number): void;
+	getMidiChannel(): number;
 	ctrlChange(channel: number, ctrl: number, value: number, time?: number): void;
 	pitchWheel(channel: number, wheel: number, time?: number): void;
 	keyOn(channel: number, pitch: number, velocity: number, time?: number): void;
@@ -1714,9 +1932,13 @@ export declare class FaustMonoAudioWorkletNode extends FaustAudioWorkletNode<fal
  */
 export declare class FaustPolyAudioWorkletNode extends FaustAudioWorkletNode<true> implements IFaustPolyWebAudioDsp {
 	private fJSONEffect;
+	/** The number of sounding voices, as last reported by the processor. */
+	private fNumActiveVoices;
 	onprocessorerror: (e: Event) => never;
+	private handleActiveVoices;
 	constructor(context: BaseAudioContext, options: Partial<FaustAudioWorkletNodeOptions<true>> & Pick<FaustAudioWorkletNodeOptions<true>, "processorOptions">);
 	allNotesOff(hard: boolean): void;
+	getNumActiveVoices(): number;
 	getMeta(): FaustDspMeta;
 	getJSON(): string;
 	getUI(): FaustUIDescriptor;
@@ -1755,10 +1977,14 @@ export declare class FaustScriptProcessorNode<Poly extends boolean = false> exte
 	getComputeHandler(): ComputeHandler | null;
 	setPlotHandler(handler: PlotHandler): void;
 	getPlotHandler(): PlotHandler | null;
+	setNonFiniteHandler(handler: NonFiniteHandler | null): void;
+	getNonFiniteHandler(): NonFiniteHandler | null;
 	getNumInputs(): number;
 	getNumOutputs(): number;
 	metadata(handler: MetadataHandler): void;
 	midiMessage(data: number[] | Uint8Array): void;
+	setMidiChannel(channel: number): void;
+	getMidiChannel(): number;
 	ctrlChange(chan: number, ctrl: number, value: number): void;
 	pitchWheel(chan: number, value: number): void;
 	keyOn(channel: number, pitch: number, velocity: number): void;
@@ -1784,6 +2010,7 @@ export declare class FaustPolyScriptProcessorNode extends FaustScriptProcessorNo
 	keyOn(channel: number, pitch: number, velocity: number): void;
 	keyOff(channel: number, pitch: number, velocity: number): void;
 	allNotesOff(hard: boolean): void;
+	getNumActiveVoices(): number;
 }
 export interface GeneratorSupportingSoundfiles {
 	/**
@@ -1907,7 +2134,9 @@ export interface IFaustPolyDspGenerator extends GeneratorSupportingSoundfiles {
 	 * @param effectFactory - the Faust factory for the effect, either obtained with a compiler (createDSPFactory) or loaded from files (loadDSPFactory)
 	 * @param sp - whether to compile a ScriptProcessorNode or an AudioWorkletNode
 	 * @param bufferSize - the buffer size in frames to be used in ScriptProcessorNode only, since AudioWorkletNode always uses 128 frames
-	 * @param processorOptions - Additional AudioWorklet Processor options
+	 * @param processorOptions - Additional AudioWorklet Processor options. Its `stopLevel`, used by the ScriptProcessorNode too,
+	 * is the level under which a released voice is freed: a linear amplitude (10^(dB/20)) in ]0, 0.01], compared to the RMS level
+	 * of the voice on each block. It defaults to -90 dB, as any value outside that range does.
 	 * @returns the compiled WebAudio node or 'null' if failure
 	 */
 	createNode(context: BaseAudioContext, voices: number, name?: string, voiceFactory?: LooseFaustDspFactory, mixerModule?: WebAssembly.Module, effectFactory?: LooseFaustDspFactory | null, sp?: boolean, bufferSize?: number, processorName?: string, processorOptions?: Record<string, any>): Promise<IFaustPolyWebAudioNode | null>;
@@ -1920,9 +2149,11 @@ export interface IFaustPolyDspGenerator extends GeneratorSupportingSoundfiles {
 	 * @param mixerModule - the wasm Mixer module (loaded from 'mixer32.wasm' or 'mixer64.wasm' files)
 	 * @param effectFactory - the Faust factory for the effect, either obtained with a compiler (createDSPFactory) or loaded from files (loadDSPFactory)
 	 * @param context - if this exists, will be used to fetch soundfiles online
+	 * @param stopLevel - the level under which a released voice is freed: a linear amplitude (10^(dB/20)) in ]0, 0.01],
+	 * compared to the RMS level of the voice on each block. It defaults to -90 dB, as any value outside that range does.
 	 * @returns the compiled processor or 'null' if failure
 	 */
-	createOfflineProcessor(sampleRate: number, bufferSize: number, voices: number, voiceFactory?: LooseFaustDspFactory, mixerModule?: WebAssembly.Module, effectFactory?: LooseFaustDspFactory | null, context?: BaseAudioContext): Promise<IFaustPolyOfflineProcessor | null>;
+	createOfflineProcessor(sampleRate: number, bufferSize: number, voices: number, voiceFactory?: LooseFaustDspFactory, mixerModule?: WebAssembly.Module, effectFactory?: LooseFaustDspFactory | null, context?: BaseAudioContext, stopLevel?: number): Promise<IFaustPolyOfflineProcessor | null>;
 	/**
 	 * Get DSP JSON description with its UI and metadata as object.
 	 *
@@ -1973,13 +2204,13 @@ export declare class FaustPolyDspGenerator implements IFaustPolyDspGenerator {
 	compile(compiler: IFaustCompiler, name: string, dspCodeAux: string, args: string, effectCodeAux?: string): Promise<this | null>;
 	addSoundfiles(soundfileMap: Record<string, AudioData$1>): void;
 	getSoundfileList(): string[];
-	createNode<SP extends boolean = false>(context: BaseAudioContext, voices: number, name?: string, voiceFactory?: LooseFaustDspFactory, mixerModule?: WebAssembly.Module, effectFactory?: LooseFaustDspFactory | null, sp?: SP, bufferSize?: number, processorName?: string, processorOptions?: {}): Promise<SP extends true ? FaustPolyScriptProcessorNode | null : FaustPolyAudioWorkletNode | null>;
+	createNode<SP extends boolean = false>(context: BaseAudioContext, voices: number, name?: string, voiceFactory?: LooseFaustDspFactory, mixerModule?: WebAssembly.Module, effectFactory?: LooseFaustDspFactory | null, sp?: SP, bufferSize?: number, processorName?: string, processorOptions?: Record<string, any>): Promise<SP extends true ? FaustPolyScriptProcessorNode | null : FaustPolyAudioWorkletNode | null>;
 	createAudioWorkletProcessor(name?: string, voiceFactory?: LooseFaustDspFactory, effectFactory?: LooseFaustDspFactory | null, processorName?: string): Promise<{
 		new (options: AudioWorkletNodeOptions): AudioWorkletProcessor;
 		prototype: AudioWorkletProcessor;
 		parameterDescriptors: AudioParamDescriptor[];
 	}>;
-	createOfflineProcessor(sampleRate: number, bufferSize: number, voices: number, voiceFactory?: LooseFaustDspFactory, mixerModule?: WebAssembly.Module, effectFactory?: LooseFaustDspFactory | null, context?: BaseAudioContext): Promise<FaustPolyOfflineProcessor>;
+	createOfflineProcessor(sampleRate: number, bufferSize: number, voices: number, voiceFactory?: LooseFaustDspFactory, mixerModule?: WebAssembly.Module, effectFactory?: LooseFaustDspFactory | null, context?: BaseAudioContext, stopLevel?: number): Promise<FaustPolyOfflineProcessor>;
 	getMeta(): FaustDspMeta;
 	getJSON(): string;
 	getUI(): FaustUIDescriptor;
