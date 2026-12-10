@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GameLAN as Faust Progressive Web Applications</title>
+    <title>GameLAN, SmartFaust and Rumori as Faust Progressive Web Applications</title>
     <style>
         body {
             font-family: Arial, sans-serif;
@@ -12,8 +12,51 @@
             background-color: #f0f0f0;
         }
 
-        h1 {
+        h1,
+        h2 {
             text-align: center;
+        }
+
+        .intro {
+            max-width: 900px;
+            margin: 0 auto 20px;
+        }
+
+        .tabs {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 4px;
+            border-bottom: 2px solid #ccc;
+            margin-bottom: 20px;
+        }
+
+        .tabs button {
+            font: inherit;
+            font-size: 18px;
+            padding: 10px 24px;
+            border: 2px solid transparent;
+            border-bottom: none;
+            border-radius: 8px 8px 0 0;
+            background: none;
+            color: #333;
+            cursor: pointer;
+            margin-bottom: -2px;
+        }
+
+        .tabs button:hover {
+            background-color: #e4e4e4;
+        }
+
+        .tabs button[aria-selected="true"] {
+            background-color: #fff;
+            border-color: #ccc;
+            border-bottom: 2px solid #fff;
+            font-weight: bold;
+        }
+
+        .tab-panel[hidden] {
+            display: none;
         }
 
         .qr-list {
@@ -21,6 +64,23 @@
             grid-template-columns: repeat(4, 1fr);
             gap: 20px;
             justify-items: center;
+        }
+
+        @media (max-width: 920px) {
+            .qr-list {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        @media (max-width: 480px) {
+            .qr-list {
+                grid-template-columns: 1fr;
+            }
+
+            .tabs button {
+                font-size: 16px;
+                padding: 8px 12px;
+            }
         }
 
         .qr-item {
@@ -46,108 +106,290 @@
 </head>
 
 <body>
-    <h1><a href="https://github.com/grame-cncm/GameLAN">GameLAN</a> as Faust Progressive Web Applications</h1>
-    <P>
-        A <a href="https://en.wikipedia.org/wiki/Progressive_web_app">Progressive Web Application (PWA)</a> is a
-        type of web application that uses modern web capabilities to
-        deliver an app-like experience to users. To install a PWA, flash the QR Code (or click on the picture), then
-        click the "Install" or "Add to Home Screen" prompt, and follow the instructions. The PWA will then appear on
-        your device's home screen like a native app.
-        PWAs are cross-platform and work on most devices with modern web browsers.
-        <center>
-            <p>
-                <B>After installation, be sure to launch the PWA once to properly fill its cache with all the needed
-                    ressources. </B>
-            </p>
-        </center>
-    </P>
-
-    <div class="qr-list">
-        <div class="qr-item">
-            <a href="https://sletz.github.io/atomicro">
-                <img src="atomicro.png" style="width: 75%;" alt="atomicro">
-            </a>
-            <p>atomicro</p>
-        </div>
-        <div class="qr-item">
-            <a href="https://sletz.github.io/attackey">
-                <img src="attackey.png" style="width: 75%;" alt="attackey">
-            </a>
-            <p>attackey</p>
-        </div>
-        <div class="qr-item">
-            <a href="https://sletz.github.io/baliphone">
-                <img src="baliphone.png" style="width: 75%;" alt="baliphone">
-            </a>
-            <p>baliphone</p>
-        </div>
-        <div class="qr-item">
-            <a href="https://sletz.github.io/drone">
-                <img src="drone.png" style="width: 75%;" alt="drone">
-            </a>
-            <p>drone</p>
-        </div>
-        <div class="qr-item">
-            <a href="https://sletz.github.io/sequenceur">
-                <img src="sequenceur.png" style="width: 75%;" alt="sequenceur">
-            </a>
-            <p>sequenceur</p>
-        </div>
-        <div class="qr-item">
-            <a href="https://sletz.github.io/shakerxy">
-                <img src="shakerxy.png" style="width: 75%;" lt="shakerxy">
-            </a>
-            <p>shakerxy</p>
-        </div>
-        <div class="qr-item">
-            <a href="https://sletz.github.io/sinusoide">
-                <img src="sinusoide.png" style="width: 75%;" alt="sinusoide">
-            </a>
-            <p>sinusoide</p>
-        </div>
-        <div class="qr-item">
-            <a href="https://sletz.github.io/sinusoide2">
-                <img src="sinusoide2.png" style="width: 75%;" alt="sinusoide2">
-            </a>
-            <p>sinusoide2</p>
-        </div>
+    <h1>Faust Progressive Web Applications</h1>
+    <div class="intro">
+        <p>
+            A <a href="https://en.wikipedia.org/wiki/Progressive_web_app">Progressive Web Application (PWA)</a> is a
+            type of web application that uses modern web capabilities to
+            deliver an app-like experience to users. To install a PWA, flash the QR Code (or click on the picture), then
+            click the "Install" or "Add to Home Screen" prompt, and follow the instructions. The PWA will then appear on
+            your device's home screen like a native app.
+            PWAs are cross-platform and work on most devices with modern web browsers.
+        </p>
+        <p style="text-align: center;">
+            <b>After installation, be sure to launch the PWA once to properly fill its cache with all the needed
+                ressources.</b>
+        </p>
     </div>
 
-    <h1><a href="https://github.com/sletz/faust-sampler">Samplers</a> as Faust Progressive Web Applications</h1>
-    <P>
-        <center>
+    <div class="tabs" role="tablist" aria-label="Projects">
+        <button type="button" role="tab" id="tab-gamelan" aria-controls="panel-gamelan" data-tab="gamelan">GameLAN</button>
+        <button type="button" role="tab" id="tab-smartfaust" aria-controls="panel-smartfaust" data-tab="smartfaust">SmartFaust</button>
+        <button type="button" role="tab" id="tab-rumori" aria-controls="panel-rumori" data-tab="rumori">Rumori</button>
+    </div>
+
+    <!-- GameLAN -->
+    <section class="tab-panel" role="tabpanel" id="panel-gamelan" aria-labelledby="tab-gamelan">
+        <h2><a href="https://github.com/grame-cncm/GameLAN">GameLAN</a> as Faust Progressive Web Applications</h2>
+        <div class="qr-list">
+            <div class="qr-item">
+                <a href="https://sletz.github.io/atomicro">
+                    <img src="atomicro.png" style="width: 75%;" alt="atomicro">
+                </a>
+                <p>atomicro</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/attackey">
+                    <img src="attackey.png" style="width: 75%;" alt="attackey">
+                </a>
+                <p>attackey</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/baliphone">
+                    <img src="baliphone.png" style="width: 75%;" alt="baliphone">
+                </a>
+                <p>baliphone</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/drone">
+                    <img src="drone.png" style="width: 75%;" alt="drone">
+                </a>
+                <p>drone</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/sequenceur">
+                    <img src="sequenceur.png" style="width: 75%;" alt="sequenceur">
+                </a>
+                <p>sequenceur</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/shakerxy">
+                    <img src="shakerxy.png" style="width: 75%;" alt="shakerxy">
+                </a>
+                <p>shakerxy</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/sinusoide">
+                    <img src="sinusoide.png" style="width: 75%;" alt="sinusoide">
+                </a>
+                <p>sinusoide</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/sinusoide2">
+                    <img src="sinusoide2.png" style="width: 75%;" alt="sinusoide2">
+                </a>
+                <p>sinusoide2</p>
+            </div>
+        </div>
+
+        <h2><a href="https://github.com/sletz/faust-sampler">Samplers</a> as Faust Progressive Web Applications</h2>
+        <p style="text-align: center;">
             Additional MIDI aware polyphonic applications using soundfiles with an effect.
-        </center>
-    </P>
-    <div class="qr-list">
-        <div class="qr-item">
-            <a href="https://sletz.github.io/sampler">
-                <img src="sampler.png" style="width: 75%;" alt="sampler">
-            </a>
-            <p>sampler</p>
+        </p>
+        <div class="qr-list">
+            <div class="qr-item">
+                <a href="https://sletz.github.io/sampler">
+                    <img src="sampler.png" style="width: 75%;" alt="sampler">
+                </a>
+                <p>sampler</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/piano">
+                    <img src="piano.png" style="width: 75%;" alt="piano">
+                </a>
+                <p>piano</p>
+            </div>
         </div>
-        <div class="qr-item">
-            <a href="https://sletz.github.io/piano">
-                <img src="piano.png" style="width: 75%;" alt="piano">
-            </a>
-            <p>piano</p>
-        </div>
-    </div>
 
-    <h1>Native Applications</h1>
-    <P>
-        <center>
+        <h2>Native Applications</h2>
+        <p style="text-align: center;">
             Compiled with faust2android.
-        </center>
-    </P>
-    <div class="qr-list">
-        <div class="qr-item">
-            <a href="https://sletz.github.io/android.apk">
-                <img src="android.png" style="width: 75%;" alt="sampler">
-            </a>
-            <p>android</p>
+        </p>
+        <div class="qr-list">
+            <div class="qr-item">
+                <a href="https://sletz.github.io/android.apk">
+                    <img src="android.png" style="width: 75%;" alt="android">
+                </a>
+                <p>android</p>
+            </div>
         </div>
-    </div>
+    </section>
+
+    <!-- SmartFaust -->
+    <section class="tab-panel" role="tabpanel" id="panel-smartfaust" aria-labelledby="tab-smartfaust">
+        <h2><a href="https://github.com/grame-cncm/smartfaust">SmartFaust</a> as Faust Progressive Web Applications</h2>
+        <div class="qr-list">
+            <div class="qr-item">
+                <a href="https://sletz.github.io/smartfaust/sfcapture">
+                    <img src="smartfaust/sfcapture.png" style="width: 75%;" alt="sfcapture">
+                </a>
+                <p>sfcapture</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/smartfaust/sfgrain">
+                    <img src="smartfaust/sfgrain.png" style="width: 75%;" alt="sfgrain">
+                </a>
+                <p>sfgrain</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/smartfaust/sfgretchenscat">
+                    <img src="smartfaust/sfgretchenscat.png" style="width: 75%;" alt="sfgretchenscat">
+                </a>
+                <p>sfgretchenscat</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/smartfaust/sfhell">
+                    <img src="smartfaust/sfhell.png" style="width: 75%;" alt="sfhell">
+                </a>
+                <p>sfhell</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/smartfaust/sfiter">
+                    <img src="smartfaust/sfiter.png" style="width: 75%;" alt="sfiter">
+                </a>
+                <p>sfiter</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/smartfaust/sfmoulin">
+                    <img src="smartfaust/sfmoulin.png" style="width: 75%;" alt="sfmoulin">
+                </a>
+                <p>sfmoulin</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/smartfaust/sfplayer">
+                    <img src="smartfaust/sfplayer.png" style="width: 75%;" alt="sfplayer">
+                </a>
+                <p>sfplayer</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/smartfaust/sfsiren">
+                    <img src="smartfaust/sfsiren.png" style="width: 75%;" alt="sfsiren">
+                </a>
+                <p>sfsiren</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/smartfaust/sftrashcomb">
+                    <img src="smartfaust/sftrashcomb.png" style="width: 75%;" alt="sftrashcomb">
+                </a>
+                <p>sftrashcomb</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/smartfaust/sftrashring">
+                    <img src="smartfaust/sftrashring.png" style="width: 75%;" alt="sftrashring">
+                </a>
+                <p>sftrashring</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/smartfaust/sftrashshift">
+                    <img src="smartfaust/sftrashshift.png" style="width: 75%;" alt="sftrashshift">
+                </a>
+                <p>sftrashshift</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/smartfaust/sftrumpet">
+                    <img src="smartfaust/sftrumpet.png" style="width: 75%;" alt="sftrumpet">
+                </a>
+                <p>sftrumpet</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/smartfaust/sfwindy">
+                    <img src="smartfaust/sfwindy.png" style="width: 75%;" alt="sfwindy">
+                </a>
+                <p>sfwindy</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- Rumori -->
+    <section class="tab-panel" role="tabpanel" id="panel-rumori" aria-labelledby="tab-rumori">
+        <h2><a href="https://github.com/grame-cncm/rumori">Rumori</a> as Faust Progressive Web Applications</h2>
+        <div class="qr-list">
+            <div class="qr-item">
+                <a href="https://sletz.github.io/rumori/accordeur">
+                    <img src="rumori/accordeur.png" style="width: 75%;" alt="accordeur">
+                </a>
+                <p>accordeur</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/rumori/bourdonneur">
+                    <img src="rumori/bourdonneur.png" style="width: 75%;" alt="bourdonneur">
+                </a>
+                <p>bourdonneur</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/rumori/bulleur">
+                    <img src="rumori/bulleur.png" style="width: 75%;" alt="bulleur">
+                </a>
+                <p>bulleur</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/rumori/hurleur">
+                    <img src="rumori/hurleur.png" style="width: 75%;" alt="hurleur">
+                </a>
+                <p>hurleur</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/rumori/noisefilteur">
+                    <img src="rumori/noisefilteur.png" style="width: 75%;" alt="noisefilteur">
+                </a>
+                <p>noisefilteur</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/rumori/resonateur">
+                    <img src="rumori/resonateur.png" style="width: 75%;" alt="resonateur">
+                </a>
+                <p>resonateur</p>
+            </div>
+            <div class="qr-item">
+                <a href="https://sletz.github.io/rumori/siffleur">
+                    <img src="rumori/siffleur.png" style="width: 75%;" alt="siffleur">
+                </a>
+                <p>siffleur</p>
+            </div>
+        </div>
+    </section>
+
+    <script>
+        // Tabs: the selected project is kept in the URL fragment (#gamelan, #smartfaust, #rumori),
+        // so that each tab can be linked to directly. Without JavaScript all panels stay visible.
+        (function () {
+            const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+            const names = tabs.map(t => t.dataset.tab);
+
+            function select(name, focus) {
+                if (!names.includes(name)) name = names[0];
+                tabs.forEach(tab => {
+                    const on = tab.dataset.tab === name;
+                    tab.setAttribute('aria-selected', on);
+                    tab.tabIndex = on ? 0 : -1;
+                    document.getElementById(tab.getAttribute('aria-controls')).hidden = !on;
+                    if (on && focus) tab.focus();
+                });
+            }
+
+            function choose(name, focus) {
+                history.replaceState(null, '', '#' + name);
+                select(name, focus);
+            }
+
+            tabs.forEach((tab, i) => {
+                tab.addEventListener('click', () => choose(tab.dataset.tab));
+                tab.addEventListener('keydown', e => {
+                    let j = null;
+                    if (e.key === 'ArrowRight') j = (i + 1) % tabs.length;
+                    else if (e.key === 'ArrowLeft') j = (i - 1 + tabs.length) % tabs.length;
+                    else if (e.key === 'Home') j = 0;
+                    else if (e.key === 'End') j = tabs.length - 1;
+                    if (j === null) return;
+                    e.preventDefault();
+                    choose(tabs[j].dataset.tab, true);
+                });
+            });
+
+            window.addEventListener('hashchange', () => select(location.hash.slice(1)));
+            select(location.hash.slice(1));
+        })();
+    </script>
 </body>
 
 </html>
