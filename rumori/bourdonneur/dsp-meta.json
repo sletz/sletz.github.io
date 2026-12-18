@@ -236,7 +236,86 @@
                     "varname": "fCheckbox0",
                     "shortname": "ON",
                     "address": "/bourdonneur/ON",
-                    "index": 524608
+                    "index": 524608,
+                    "meta": [
+                        {
+                            "0": ""
+                        }
+                    ]
+                },
+                {
+                    "type": "hslider",
+                    "label": "note 1",
+                    "varname": "fHslider1",
+                    "shortname": "note_1",
+                    "address": "/bourdonneur/note_1",
+                    "index": 524356,
+                    "meta": [
+                        {
+                            "1": ""
+                        },
+                        {
+                            "style": "menu{-Do-:0;-Do#-:1;-Ré-:2;-Ré#-:3;-Mi-:4;-Fa-:5;-Fa#-:6;-Sol-:7;-Sol#-:8;-La-:9;-La#-:10;-Si-:11}"
+                        }
+                    ],
+                    "init": 0,
+                    "min": 0,
+                    "max": 11,
+                    "step": 1
+                },
+                {
+                    "type": "hslider",
+                    "label": "octave 1",
+                    "varname": "fHslider2",
+                    "shortname": "octave_1",
+                    "address": "/bourdonneur/octave_1",
+                    "index": 524384,
+                    "meta": [
+                        {
+                            "2": ""
+                        }
+                    ],
+                    "init": 0,
+                    "min": 0,
+                    "max": 4,
+                    "step": 1
+                },
+                {
+                    "type": "hslider",
+                    "label": "note 2",
+                    "varname": "fHslider4",
+                    "shortname": "note_2",
+                    "address": "/bourdonneur/note_2",
+                    "index": 524496,
+                    "meta": [
+                        {
+                            "3": ""
+                        },
+                        {
+                            "style": "menu{-Do-:0;-Do#-:1;-Ré-:2;-Ré#-:3;-Mi-:4;-Fa-:5;-Fa#-:6;-Sol-:7;-Sol#-:8;-La-:9;-La#-:10;-Si-:11}"
+                        }
+                    ],
+                    "init": 0,
+                    "min": 0,
+                    "max": 11,
+                    "step": 1
+                },
+                {
+                    "type": "hslider",
+                    "label": "octave 2",
+                    "varname": "fHslider5",
+                    "shortname": "octave_2",
+                    "address": "/bourdonneur/octave_2",
+                    "index": 524524,
+                    "meta": [
+                        {
+                            "4": ""
+                        }
+                    ],
+                    "init": 0,
+                    "min": 0,
+                    "max": 4,
+                    "step": 1
                 },
                 {
                     "type": "hslider",
@@ -277,64 +356,6 @@
                     "min": -1,
                     "max": 1,
                     "step": 0.01
-                },
-                {
-                    "type": "hslider",
-                    "label": "note 0",
-                    "varname": "fHslider1",
-                    "shortname": "note_0",
-                    "address": "/bourdonneur/note_0",
-                    "index": 524356,
-                    "meta": [
-                        {
-                            "style": "menu{-Do-:0;-Do#-:1;-Ré-:2;-Ré#-:3;-Mi-:4;-Fa-:5;-Fa#-:6;-Sol-:7;-Sol#-:8;-La-:9;-La#-:10;-Si-:11}"
-                        }
-                    ],
-                    "init": 0,
-                    "min": 0,
-                    "max": 11,
-                    "step": 1
-                },
-                {
-                    "type": "hslider",
-                    "label": "note 1",
-                    "varname": "fHslider4",
-                    "shortname": "note_1",
-                    "address": "/bourdonneur/note_1",
-                    "index": 524496,
-                    "meta": [
-                        {
-                            "style": "menu{-Do-:0;-Do#-:1;-Ré-:2;-Ré#-:3;-Mi-:4;-Fa-:5;-Fa#-:6;-Sol-:7;-Sol#-:8;-La-:9;-La#-:10;-Si-:11}"
-                        }
-                    ],
-                    "init": 0,
-                    "min": 0,
-                    "max": 11,
-                    "step": 1
-                },
-                {
-                    "type": "hslider",
-                    "label": "octave 0",
-                    "varname": "fHslider2",
-                    "shortname": "octave_0",
-                    "address": "/bourdonneur/octave_0",
-                    "index": 524384,
-                    "init": 0,
-                    "min": 0,
-                    "max": 4,
-                    "step": 1
-                },
-                {
-                    "type": "hslider",
-                    "label": "octave 1",
-                    "varname": "fHslider5",
-                    "shortname": "octave_1",
-                    "address": "/bourdonneur/octave_1",
-                    "index": 524524,
-                    "init": 0,
-                    "min": 0,
-                    "max": 4,
-                    "step": 1
                 }
             ]
         }

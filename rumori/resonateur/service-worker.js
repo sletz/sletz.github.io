@@ -7,7 +7,7 @@ const FAUST_DSP_HAS_EFFECT = false;
 // Set to true by faust2wasm -pwa, whose page imports faust-pwa.js
 const FAUST_DSP_PWA = true;
 
-const CACHE_NAME = "resonateur_20261209-1404"; // Cache name with versioning
+const CACHE_NAME = "resonateur_20261218-1420"; // Cache name with versioning
 
 /**
  * List of essential resources required for the **Mono DSP** version of the application.

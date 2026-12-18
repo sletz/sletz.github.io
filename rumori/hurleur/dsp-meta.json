@@ -11,7 +11,7 @@
         "/usr/share/faust",
         "."
     ],
-    "size": 2770408,
+    "size": 2770472,
     "inputs": 1,
     "outputs": 2,
     "meta": [
@@ -55,6 +55,24 @@
             "filters_lib__tanhalf_license": "MIT"
         },
         {
+            "filters_lib_highpass_author": "Julius O. Smith III"
+        },
+        {
+            "filters_lib_highpass_copyright": "Copyright (C) 2003-2019 by Julius O. Smith III <jos@ccrma.stanford.edu>"
+        },
+        {
+            "filters_lib_highpass_license": "LicenseRef-STK-4.3"
+        },
+        {
+            "filters_lib_lowpass0_highpass1_author": "Julius O. Smith III"
+        },
+        {
+            "filters_lib_lowpass0_highpass1_copyright": "Copyright (C) 2003-2019 by Julius O. Smith III <jos@ccrma.stanford.edu>"
+        },
+        {
+            "filters_lib_lowpass0_highpass1_license": "LicenseRef-STK-4.3"
+        },
+        {
             "filters_lib_name": "Faust Filters Library"
         },
         {
@@ -65,6 +83,15 @@
         },
         {
             "filters_lib_resonlp_license": "LicenseRef-STK-4.3"
+        },
+        {
+            "filters_lib_svf_author": "Oleg Nesterov"
+        },
+        {
+            "filters_lib_svf_copyright": "Copyright (C) 2020 Oleg Nesterov <oleg@redhat.com>"
+        },
+        {
+            "filters_lib_svf_license": "LicenseRef-STK-4.3"
         },
         {
             "filters_lib_tf2s_author": "Julius O. Smith III"
@@ -85,10 +112,10 @@
             "library_path1": "/usr/local/share/faust/basics.lib"
         },
         {
-            "library_path10": "/usr/local/share/faust/delays.lib"
+            "library_path10": "/usr/local/share/faust/oscillators.lib"
         },
         {
-            "library_path11": "/usr/local/share/faust/routes.lib"
+            "library_path11": "/usr/local/share/faust/delays.lib"
         },
         {
             "library_path2": "/usr/local/share/faust/filters.lib"
@@ -103,16 +130,16 @@
             "library_path5": "/usr/local/share/faust/misceffects.lib"
         },
         {
-            "library_path6": "/Users/letz/Developpements/GameLAN/Gamelan 2.0/rumori/hurleur/../rumori.lib"
+            "library_path6": "/usr/local/share/faust/signals.lib"
         },
         {
-            "library_path7": "/usr/local/share/faust/signals.lib"
+            "library_path7": "/usr/local/share/faust/routes.lib"
         },
         {
-            "library_path8": "/usr/local/share/faust/platform.lib"
+            "library_path8": "/Users/letz/Developpements/GameLAN/Gamelan 2.0/rumori/hurleur/../rumori.lib"
         },
         {
-            "library_path9": "/usr/local/share/faust/oscillators.lib"
+            "library_path9": "/usr/local/share/faust/platform.lib"
         },
         {
             "maths_lib_author": "GRAME"
@@ -217,7 +244,7 @@
                     "index": 393244,
                     "meta": [
                         {
-                            "acc": "1 0 -10 0 10"
+                            "acc": "0 0 -10 0 10"
                         },
                         {
                             "hidden": "1"
@@ -247,6 +274,26 @@
                     "min": 0,
                     "max": 100,
                     "step": 1
+                },
+                {
+                    "type": "hslider",
+                    "label": "Volume",
+                    "varname": "fHslider2",
+                    "shortname": "Volume",
+                    "address": "/hurleur/Volume",
+                    "index": 2769404,
+                    "meta": [
+                        {
+                            "acc": "1 0 -10 0 10"
+                        },
+                        {
+                            "hidden": "1"
+                        }
+                    ],
+                    "init": 0.5,
+                    "min": 0,
+                    "max": 1,
+                    "step": 0.01
                 },
                 {
                     "type": "hbargraph",

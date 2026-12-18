@@ -11,7 +11,7 @@
         "/usr/share/faust",
         "."
     ],
-    "size": 38324,
+    "size": 38268,
     "inputs": 0,
     "outputs": 2,
     "meta": [
@@ -218,15 +218,15 @@
                     "varname": "fCheckbox0",
                     "shortname": "ON",
                     "address": "/résonateur/ON",
-                    "index": 88
+                    "index": 60
                 },
                 {
                     "type": "hslider",
                     "label": "note 1",
-                    "varname": "fHslider3",
+                    "varname": "fHslider2",
                     "shortname": "note_1",
                     "address": "/résonateur/note_1",
-                    "index": 18732,
+                    "index": 18704,
                     "meta": [
                         {
                             "style": "menu{-Sol#-:0;-La-:1;-La#-:2;-Si-:3;-Do-:4;-Do#-:5;-Ré-:6;-Ré#-:7;-Mi-:8;-Fa-:9;-Fa#-:10;-Sol-:11}"
@@ -256,38 +256,14 @@
                 },
                 {
                     "type": "hslider",
-                    "label": "octave 1",
-                    "varname": "fHslider4",
-                    "shortname": "octave_1",
-                    "address": "/résonateur/octave_1",
-                    "index": 18760,
-                    "init": 3,
-                    "min": 3,
-                    "max": 4,
-                    "step": 1
-                },
-                {
-                    "type": "hslider",
-                    "label": "octave 2",
-                    "varname": "fHslider1",
-                    "shortname": "octave_2",
-                    "address": "/résonateur/octave_2",
-                    "index": 60,
-                    "init": 3,
-                    "min": 3,
-                    "max": 4,
-                    "step": 1
-                },
-                {
-                    "type": "hslider",
                     "label": "trig",
-                    "varname": "fHslider2",
+                    "varname": "fHslider1",
                     "shortname": "trig",
                     "address": "/résonateur/trig",
-                    "index": 140,
+                    "index": 112,
                     "meta": [
                         {
-                            "acc": "0 0 -22 0 12"
+                            "acc": "0 0 -22 0 22"
                         },
                         {
                             "hidden": "1"

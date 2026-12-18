@@ -222,7 +222,12 @@ export declare const FFTUtils: {
 };
 interface AudioData$1 {
 	sampleRate: number;
-	audioBuffer: Float32Array[];
+	/**
+	 * One array per channel. A `-double` program gets `Float64Array` samples
+	 * unrounded: the loader copies them sample by sample into memory of the
+	 * program's width.
+	 */
+	audioBuffer: (Float32Array | Float64Array)[];
 }
 /**
  * Load libfaust-wasm files, than instantiate libFaust
@@ -466,15 +471,6 @@ export interface SoundfileItem {
 	/** Base pointer in wasm memory */
 	basePtr: number;
 }
-/**
- * WasmAllocator is a basic memory management class designed to allocate
- * blocks of memory within a WebAssembly.Memory object. It provides a simple
- * alloc method to allocate a contiguous block of memory of a specified size.
- *
- * The allocator operates by keeping a linear progression through the memory,
- * always allocating the next block at the end of the last. This approach does not
- * handle freeing of memory or reuse of memory spaces.
- */
 export declare class WasmAllocator {
 	private readonly memory;
 	private allocatedBytes;
@@ -676,8 +672,12 @@ export interface IFaustBaseWebAudioDsp {
 	 * @param events - control writes due inside this block, sorted by frame.
 	 * The block is rendered in slices around them, so each one takes effect on
 	 * the frame it was timestamped for instead of at the start of the block.
+	 * @param count - the number of frames to render, from the start of the
+	 * buffers: the buffer size by default, fewer for the last block of an
+	 * offline render, which then ends on its last frame. The `count` of the
+	 * C++ `dsp::compute`. Events past it are applied after the render.
 	 */
-	compute(inputs: Float32Array[], outputs: Float32Array[], events?: FaustTimedEvent[]): boolean;
+	compute(inputs: Float32Array[], outputs: Float32Array[], events?: FaustTimedEvent[], count?: number): boolean;
 	/**
 	 * Give a handler to be called on 'declare key value' kind of metadata.
 	 *
@@ -908,6 +908,13 @@ export interface IFaustPolyWebAudioNode extends IFaustPolyWebAudioDsp, AudioNode
 	keyOff(channel: number, pitch: number, velocity: number, time?: number): void;
 }
 export declare class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
+	/**
+	 * Print the diagnostics of the soundfile loader and of the voice
+	 * allocator (steals, a `keyOff` without a playing note) on `console.log`.
+	 * Off by default, as poly-dsp.h prints them only when compiled with
+	 * `POLY_DSP_DEBUG`.
+	 */
+	static gDebug: boolean;
 	protected fOutputHandler: OutputParamHandler | null;
 	protected fInputHandler: InputParamHandler | null;
 	protected fComputeHandler: ComputeHandler | null;
@@ -1014,7 +1021,7 @@ export declare class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
 	 * With no events the block is one slice, which is what every caller that
 	 * passes no events gets.
 	 */
-	protected renderBlock(events: FaustTimedEvent[] | undefined, render: (offset: number, count: number) => void): void;
+	protected renderBlock(events: FaustTimedEvent[] | undefined, render: (offset: number, count: number) => void, frames?: number): void;
 	/**
 	 * Apply every event without rendering.
 	 *
@@ -1033,6 +1040,8 @@ export declare class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
 	 * Each slice sets this before rendering, so nothing outside `compute`
 	 * depends on where the previous slice left the tables.
 	 */
+	/** Point the input channel table alone at frame `offset` of the block. */
+	protected setInputOffset(offset: number): void;
 	protected setBufferOffset(offset: number): void;
 	static remap(v: number, mn0: number, mx0: number, mn1: number, mx1: number): number;
 	static parseUI(ui: FaustUIDescriptor, callback: (item: FaustUIItem) => void): void;
@@ -1077,7 +1086,22 @@ export declare class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
 	protected initSoundfileMemory(allocator: WasmAllocator, baseDSP: number): void;
 	protected updateOutputs(): void;
 	metadata(handler: MetadataHandler): void;
-	compute(input: Float32Array[], output: Float32Array[]): boolean;
+	compute(input: Float32Array[], output: Float32Array[], events?: FaustTimedEvent[], count?: number): boolean;
+	/**
+	 * Grow `memory` so that it holds at least `end` bytes.
+	 *
+	 * The audio buffers are laid out after the DSP structure, in a memory
+	 * that the instance was given for the DSP, or for a buffer of 8192 frames
+	 * when it holds soundfiles: a larger buffer ran off its end ("memory
+	 * access out of bounds" at the first `compute`, for a block of 16384).
+	 */
+	protected static growMemoryTo(memory: WebAssembly.Memory, end: number): void;
+	/**
+	 * The frames a `compute` renders: `count`, or the whole buffer.
+	 *
+	 * @throws RangeError when `count` is not a whole number in [0, buffer size]
+	 */
+	protected blockFrames(count?: number): number;
 	setOutputParamHandler(handler: OutputParamHandler | null): void;
 	getOutputParamHandler(): OutputParamHandler | null;
 	callOutputParamHandler(path: string, value: number): void;
@@ -1164,7 +1188,7 @@ export declare class FaustMonoWebAudioDsp extends FaustBaseWebAudioDsp implement
 	instanceResetUserInterface(): void;
 	private initMemory;
 	toString(): string;
-	compute(input: Float32Array[] | ((input: Float32Array[] | Float64Array[]) => void), output: Float32Array[] | ((output: Float32Array[] | Float64Array[]) => void), events?: FaustTimedEvent[]): boolean;
+	compute(input: Float32Array[] | ((input: Float32Array[] | Float64Array[]) => void), output: Float32Array[] | ((output: Float32Array[] | Float64Array[]) => void), events?: FaustTimedEvent[], count?: number): boolean;
 	metadata(handler: MetadataHandler): void;
 	getNumInputs(): number;
 	getNumOutputs(): number;
@@ -1209,7 +1233,16 @@ export declare class FaustWebAudioDspVoice {
 	private extractPaths;
 	keyOn(pitch: number, velocity: number, legato?: boolean): void;
 	keyOff(hard?: boolean): void;
-	computeLegato(bufferSize: number, $inputs: number, $outputZero: number, $outputsHalf: number): void;
+	/**
+	 * Render a stolen voice over a block: the note it loses on the first
+	 * half, the next one on the second.
+	 *
+	 * @param toSecondHalf - called between the halves: the caller points the
+	 * channel table at `$inputs` to the inputs of the second half, as
+	 * `computeSlice(slice, count - slice, inputs, ...)` does in poly-dsp.h.
+	 * Without it, both halves read the inputs from the start of the block.
+	 */
+	computeLegato(bufferSize: number, $inputs: number, $outputZero: number, $outputsHalf: number, toSecondHalf?: () => void): void;
 	compute(bufferSize: number, $inputs: number, $outputs: number): void;
 	setParamValue(index: number, value: number): void;
 	getParamValue(index: number): number;
@@ -1263,7 +1296,7 @@ export declare class FaustPolyWebAudioDsp extends FaustBaseWebAudioDsp implement
 	 * long-release bass: 0, 0, 0, 0.1485, 0.2618 across the split).
 	 *
 	 * The fades have to be half a block -- 64 frames -- rather than half a
-	 * slice, which late in the block would be a frame or two, or nothing at
+	 * slice (half of `count` frames for a short last block), which late in the block would be a frame or two, or nothing at
 	 * all. So this runs before the slicing, and `fRenderSlice` skips these
 	 * voices.
 	 */
@@ -1281,7 +1314,8 @@ export declare class FaustPolyWebAudioDsp extends FaustBaseWebAudioDsp implement
 	 * `fAudioMixing` is where a voice renders before being summed into the
 	 * output, so it follows the slice. `fAudioMixingHalf` is the crossfade
 	 * split point, `count >> 1` frames in, matching `computeLegato`. Only
-	 * `renderStolenVoices` uses it, and always with the whole block.
+	 * `renderStolenVoices` uses it, and always with the whole block (the
+	 * frames `compute` renders).
 	 */
 	private setMixingOffset;
 	/**
@@ -1314,7 +1348,7 @@ export declare class FaustPolyWebAudioDsp extends FaustBaseWebAudioDsp implement
 	private allocVoice;
 	private getPlayingVoice;
 	private getFreeVoice;
-	compute(input: Float32Array[], output: Float32Array[], events?: FaustTimedEvent[]): boolean;
+	compute(input: Float32Array[], output: Float32Array[], events?: FaustTimedEvent[], count?: number): boolean;
 	getNumInputs(): number;
 	getNumOutputs(): number;
 	private static findPath;
@@ -1372,6 +1406,12 @@ export interface FaustAudioWorkletProcessorDependencies<Poly extends boolean = f
 }
 export interface FaustAudioWorkletNodeOptions<Poly extends boolean = false> extends AudioWorkletNodeOptions {
 	processorOptions: Poly extends true ? FaustPolyAudioWorkletProcessorOptions : FaustMonoAudioWorkletProcessorOptions;
+	/**
+	 * The processor is one of a shared module (`createNode`'s `workletURL`):
+	 * it declares no AudioParam for the program's controls, so the node keeps
+	 * their values itself. Not read by the processor.
+	 */
+	sharedProcessor?: boolean;
 }
 export interface FaustMonoAudioWorkletNodeOptions extends AudioWorkletNodeOptions {
 	processorOptions: FaustMonoAudioWorkletProcessorOptions;
@@ -1588,10 +1628,48 @@ export declare class FaustCompiler implements IFaustCompiler {
 	};
 }
 /**
+ * A change due at a frame of an offline render, counted from the start of
+ * the `render` call.
+ *
+ * Either a closure, as in `FaustTimedEvent` (a `keyOn`, a MIDI message, any
+ * write the caller knows how to perform), or a parameter write by path.
+ */
+export type FaustOfflineEvent = FaustTimedEvent | {
+	frame: number;
+	path: string;
+	value: number;
+};
+/** One block of an offline render, handed to `onBlock` once it is computed. */
+export interface FaustOfflineBlock {
+	/** The block's first frame, counted from the start of the `render` call */
+	start: number;
+	/** Its number of frames: the buffer size, or less for the last block */
+	frames: number;
+	/** Views of the block in the arrays `render` returns, one per output */
+	outputs: Float32Array[] | Float64Array[];
+}
+/** The options of a timed offline render. */
+export interface FaustOfflineRenderOptions {
+	/**
+	 * Changes applied on their exact frame: the block that holds one is
+	 * rendered in slices around it, as `compute` does with `FaustTimedEvent`.
+	 * Any order; events on one frame keep their order. A frame before 0 is
+	 * applied at 0, one at or past the end after the last block, so that no
+	 * event is dropped.
+	 */
+	events?: FaustOfflineEvent[];
+	/**
+	 * Called after each block: bargraphs read there with `getParamValue`
+	 * hold their value at the end of that block.
+	 */
+	onBlock?: (block: FaustOfflineBlock) => void;
+}
+/**
  *  For offline rendering.
  */
 export interface IFaustOfflineProcessor extends IFaustBaseWebAudioDsp {
 	render(inputs?: Float32Array[], length?: number, onUpdate?: (sample: number) => void): Float32Array[];
+	render(inputs: (Float32Array | Float64Array)[] | undefined, length: number | undefined, options: FaustOfflineRenderOptions): Float32Array[] | Float64Array[];
 }
 export interface IFaustMonoOfflineProcessor extends IFaustOfflineProcessor, IFaustMonoWebAudioDsp {
 }
@@ -1651,12 +1729,40 @@ export declare class FaustOfflineProcessor<Poly extends boolean = false> {
 	/**
 	 * Render frames in an array.
 	 *
-	 * @param inputs - input signal
+	 * With a callback (or nothing) as third argument, the frames come back as
+	 * `Float32Array`s, whatever the precision of the DSP.
+	 *
+	 * With an options object, the render is timed: the `events` land on their
+	 * exact frame, `onBlock` is called after each block, and the frames come
+	 * back in the precision of the DSP, `Float64Array`s for a DSP compiled
+	 * with `-double`. The inputs may then be `Float64Array`s too.
+	 *
+	 * The DSP keeps its state from one render to the next. Each block
+	 * computes a whole buffer, so a `length` that is a multiple of the buffer
+	 * size makes successive renders continue each other exactly.
+	 *
+	 * @param inputs - input signal, one array per input; a missing or short one is followed by silence
 	 * @param length - the number of frames to render (default: bufferSize)
-	 * @param onUpdate - a callback after each buffer calculated, with an argument "current sample"
-	 * @return an array of Float32Array with the rendered frames
+	 * @param onUpdate - a callback after each buffer calculated, with an argument "current sample", or the options of a timed render
+	 * @return an array with the rendered frames, one per output
 	 */
 	render(inputs?: Float32Array[], length?: number, onUpdate?: (sample: number) => void): Float32Array[];
+	render(inputs: (Float32Array | Float64Array)[] | undefined, length: number | undefined, options: FaustOfflineRenderOptions): Float32Array[] | Float64Array[];
+	/** Whether the DSP computes in double: its frames are then `Float64Array`s. */
+	get isDouble(): boolean;
+	/**
+	 * The timed render: blocks of the buffer size, each cut at its events,
+	 * in the precision of the DSP.
+	 */
+	protected renderTimed(inputs: (Float32Array | Float64Array)[], length: number, options: FaustOfflineRenderOptions): Float32Array[] | Float64Array[];
+	/** The events as closures on whole frames within `[0, length]`, in time order. */
+	protected timedEvents(events: FaustOfflineEvent[], length: number): {
+		frame: number;
+		order: number;
+		apply: () => void;
+	}[];
+	/** The render of Float32Array frames, unchanged from earlier versions. */
+	protected renderFloat(inputs: Float32Array[], length: number, onUpdate?: (sample: number) => void): Float32Array[];
 }
 export declare class FaustMonoOfflineProcessor extends FaustOfflineProcessor<false> implements IFaustMonoWebAudioDsp {
 }
@@ -1851,6 +1957,15 @@ export declare class FaustAudioWorkletNode<Poly extends boolean = false> extends
 	 * until the next write of either.
 	 */
 	protected fAudioThreadValues: Record<string, number>;
+	/**
+	 * The node's own writes, for a node of a shared processor module: its
+	 * processors declare no AudioParam for the program's controls (see
+	 * `src/worklet/sharedProcessor.ts`),
+	 * so `getParamValue` answers from here what it otherwise reads from the
+	 * `AudioParam`, starting from each control's `init`. Null for a generated
+	 * processor.
+	 */
+	protected fParamValues: Record<string, number> | null;
 	constructor(context: BaseAudioContext, name: string, factory: LooseFaustDspFactory, options?: Partial<FaustAudioWorkletNodeOptions<Poly>>);
 	protected handleMessageAux: (e: MessageEvent) => void;
 	private handleDeviceMotion;
@@ -1902,7 +2017,8 @@ export declare class FaustAudioWorkletNode<Poly extends boolean = false> extends
 	 *
 	 * Unlike a note, a negative `time` throws instead of arriving late, and
 	 * nothing is sent. `AudioParam.setValueAtTime` is what rejects it, which
-	 * is why that call comes first.
+	 * is why that call comes first. A node of the shared processor module,
+	 * which has no AudioParam, refuses it the same way.
 	 */
 	setParamValue(path: string, value: number, time?: number): void;
 	getParamValue(path: string): number;
@@ -2012,6 +2128,86 @@ export declare class FaustPolyScriptProcessorNode extends FaustScriptProcessorNo
 	allNotesOff(hard: boolean): void;
 	getNumActiveVoices(): number;
 }
+/**
+ * Where an AudioWorklet node finds its processor, for the `createNode` of
+ * either generator.
+ */
+export interface FaustWorkletOptions {
+	/**
+	 * The URL of `dist/worklet/faust-processor.js`, served by the application
+	 * (a copy of the file of this same version of the package).
+	 *
+	 * With it, the node runs in that module, which serves every program and
+	 * is added to a context once: nothing is loaded from a `blob:` URL, so a
+	 * Content Security Policy with `script-src 'self' 'wasm-unsafe-eval'` is
+	 * enough. `processorName` is then not used.
+	 *
+	 * Its processors declare no AudioParam, since the program is not known
+	 * when the module loads: the node's `parameters` is empty, and
+	 * `setParamValue` writes controls by message, on the frame of its `time`.
+	 *
+	 * Without it, the processor is generated for the program and loaded from a
+	 * `blob:` URL, as before. Ignored by a ScriptProcessorNode.
+	 */
+	workletURL?: string | URL;
+}
+/** The arguments of `FaustMonoDspGenerator.createNode`, as one object. */
+export interface FaustMonoNodeOptions<SP extends boolean = false> extends FaustWorkletOptions {
+	/** DSP name, can be used for processorName; default: the compiled one */
+	name?: string;
+	/** Default: the compiled factory */
+	factory?: LooseFaustDspFactory;
+	/** Whether to create a ScriptProcessorNode rather than an AudioWorkletNode */
+	sp?: SP;
+	/** The buffer size of a ScriptProcessorNode, 1024 frames by default */
+	bufferSize?: number;
+	/** AudioWorklet Processor name, for a processor loaded from a `blob:` URL */
+	processorName?: string;
+	/** Additional AudioWorklet Processor options */
+	processorOptions?: Record<string, any>;
+}
+/** The arguments of `FaustPolyDspGenerator.createNode`, as one object. */
+export interface FaustPolyNodeOptions<SP extends boolean = false> extends FaustWorkletOptions {
+	/** The number of voices */
+	voices: number;
+	/** DSP name, can be used for processorName; default: the compiled one */
+	name?: string;
+	/** Default: the compiled voice factory */
+	voiceFactory?: LooseFaustDspFactory;
+	/** Default: the mixer loaded by `compile` */
+	mixerModule?: WebAssembly.Module;
+	/** Default: the compiled effect factory, if any */
+	effectFactory?: LooseFaustDspFactory | null;
+	/** Whether to create a ScriptProcessorNode rather than an AudioWorkletNode */
+	sp?: SP;
+	/** The buffer size of a ScriptProcessorNode, 1024 frames by default */
+	bufferSize?: number;
+	/** AudioWorklet Processor name, for a processor loaded from a `blob:` URL */
+	processorName?: string;
+	/** Additional AudioWorklet Processor options, `stopLevel` included */
+	processorOptions?: Record<string, any>;
+}
+/** The arguments of `FaustMonoDspGenerator.createFFTNode`, as one object. */
+export interface FaustFFTNodeOptions extends FaustWorkletOptions {
+	/**
+	 * The FFT implementation, required without `workletURL`. With it, the
+	 * module at `workletURL` brings its own (`registerFaustFFTProcessor`).
+	 */
+	fftUtils?: typeof FFTUtils;
+	/** DSP name, can be used for processorName; default: the compiled one */
+	name?: string;
+	/** Default: the compiled factory */
+	factory?: LooseFaustDspFactory;
+	/** Initial FFT options */
+	fftOptions?: Partial<FaustFFTOptionsData>;
+	/**
+	 * AudioWorklet Processor name. With `workletURL`, the name the module gave
+	 * `registerFaustFFTProcessor`, when not its default.
+	 */
+	processorName?: string;
+	/** Additional AudioWorklet Processor options */
+	processorOptions?: Record<string, any>;
+}
 export interface GeneratorSupportingSoundfiles {
 	/**
 	 * Attach a map of id - audio data, call after `compile()` before `createNode()`
@@ -2023,6 +2219,24 @@ export interface GeneratorSupportingSoundfiles {
 	 * Get a list of soundfiles needed, call after `compile()`
 	 */
 	getSoundfileList(): string[];
+}
+/** The arguments of `FaustDspGenerator.createFaustNode`, as one object. */
+export interface FaustNodeOptions extends FaustWorkletOptions {
+	/** DSP name, can be used for processorName */
+	name: string;
+	/** The DSP code */
+	code: string;
+	/** Whether to create a ScriptProcessorNode rather than an AudioWorkletNode */
+	sp?: boolean;
+	/** The buffer size in frames of a ScriptProcessorNode */
+	bufferSize?: number;
+	/**
+	 * The compiler to compile `code` with. Without it, `createFaustNode`
+	 * builds one, once, from `../libfaust-wasm/libfaust-wasm.js` relative to
+	 * the page, with `instantiateFaustModuleFromFile`, which imports it from a
+	 * `blob:` URL. With it and `workletURL`, no `blob:` URL is used.
+	 */
+	compiler?: IFaustCompiler;
 }
 export interface IFaustDspGenerator {
 	/**
@@ -2037,6 +2251,16 @@ export interface IFaustDspGenerator {
 	 * @returns the compiled monophonic or polyphonic WebAudio node or 'null' if failure
 	 */
 	createFaustNode(context: BaseAudioContext, name: string, code: string, sp?: boolean, bufferSize?: number): Promise<IFaustMonoWebAudioNode | IFaustPolyWebAudioNode | null>;
+	/**
+	 * Create a monophonic or polyphonic WebAudio node, with the arguments of
+	 * the positional form above as one object, plus `workletURL`, which the
+	 * node runs in (see `createNode`), and `compiler`, to compile with.
+	 *
+	 * @param context - the WebAudio context
+	 * @param options - the node's options
+	 * @returns the compiled monophonic or polyphonic WebAudio node or 'null' if failure
+	 */
+	createFaustNode(context: BaseAudioContext, options: FaustNodeOptions): Promise<IFaustMonoWebAudioNode | IFaustPolyWebAudioNode | null>;
 }
 export interface IFaustMonoDspGenerator extends GeneratorSupportingSoundfiles {
 	/**
@@ -2067,6 +2291,16 @@ export interface IFaustMonoDspGenerator extends GeneratorSupportingSoundfiles {
 	 */
 	createNode(context: BaseAudioContext, name?: string, factory?: LooseFaustDspFactory, sp?: boolean, bufferSize?: number, processorName?: string, processorOptions?: Record<string, any>): Promise<IFaustMonoWebAudioNode | null>;
 	/**
+	 * Create a monophonic WebAudio node, with the arguments of the positional
+	 * form above as one object, plus `workletURL`: where to load the
+	 * AudioWorklet processor from instead of a `blob:` URL.
+	 *
+	 * @param context - the WebAudio context
+	 * @param options - the node's options, all optional
+	 * @returns the compiled WebAudio node or 'null' if failure
+	 */
+	createNode(context: BaseAudioContext, options: FaustMonoNodeOptions<boolean>): Promise<IFaustMonoWebAudioNode | null>;
+	/**
 	 * Create a monophonic WebAudio node (either ScriptProcessorNode or AudioWorkletNode).
 	 *
 	 * @param context - the WebAudio context
@@ -2079,6 +2313,18 @@ export interface IFaustMonoDspGenerator extends GeneratorSupportingSoundfiles {
 	 * @returns the compiled WebAudio node or 'null' if failure
 	 */
 	createFFTNode(context: BaseAudioContext, fftUtils: typeof FFTUtils, name?: string, factory?: LooseFaustDspFactory, fftOptions?: Partial<FaustFFTOptionsData>, processorName?: string, processorOptions?: Record<string, any>): Promise<FaustMonoAudioWorkletNode | null>;
+	/**
+	 * Create an FFT node, with the arguments of the positional form above as
+	 * one object, plus `workletURL`: the URL of a module of the application
+	 * that registers the FFT processor with its FFT implementation, imported
+	 * from `dist/worklet/faust-fft-processor.js`, instead of a module loaded
+	 * from a `blob:` URL.
+	 *
+	 * @param context - the WebAudio context
+	 * @param options - the node's options; `fftUtils` is required without `workletURL`
+	 * @returns the compiled WebAudio node or 'null' if failure
+	 */
+	createFFTNode(context: BaseAudioContext, options: FaustFFTNodeOptions): Promise<FaustMonoAudioWorkletNode | null>;
 	/**
 	 * Create a monophonic Offline processor.
 	 *
@@ -2141,6 +2387,16 @@ export interface IFaustPolyDspGenerator extends GeneratorSupportingSoundfiles {
 	 */
 	createNode(context: BaseAudioContext, voices: number, name?: string, voiceFactory?: LooseFaustDspFactory, mixerModule?: WebAssembly.Module, effectFactory?: LooseFaustDspFactory | null, sp?: boolean, bufferSize?: number, processorName?: string, processorOptions?: Record<string, any>): Promise<IFaustPolyWebAudioNode | null>;
 	/**
+	 * Create a polyphonic WebAudio node, with the arguments of the positional
+	 * form above as one object, plus `workletURL`: where to load the
+	 * AudioWorklet processor from instead of a `blob:` URL.
+	 *
+	 * @param context - the WebAudio context
+	 * @param options - the node's options; `voices` is required
+	 * @returns the compiled WebAudio node or 'null' if failure
+	 */
+	createNode(context: BaseAudioContext, options: FaustPolyNodeOptions<boolean>): Promise<IFaustPolyWebAudioNode | null>;
+	/**
 	 * Create a monophonic Offline processor.
 	 *
 	 * @param sampleRate - the sample rate in Hz
@@ -2181,8 +2437,14 @@ export declare class FaustMonoDspGenerator implements IFaustMonoDspGenerator {
 	compile(compiler: IFaustCompiler, name: string, code: string, args: string): Promise<this | null>;
 	addSoundfiles(soundfileMap: Record<string, AudioData$1>): void;
 	getSoundfileList(): string[];
+	createNode<SP extends boolean = false>(context: BaseAudioContext, options: FaustMonoNodeOptions<SP>): Promise<SP extends true ? FaustMonoScriptProcessorNode | null : FaustMonoAudioWorkletNode | null>;
 	createNode<SP extends boolean = false>(context: BaseAudioContext, name?: string, factory?: LooseFaustDspFactory, sp?: SP, bufferSize?: number, processorName?: string, processorOptions?: Record<string, any>): Promise<SP extends true ? FaustMonoScriptProcessorNode | null : FaustMonoAudioWorkletNode | null>;
+	private createNodeAux;
+	createFFTNode(context: BaseAudioContext, options: FaustFFTNodeOptions): Promise<FaustMonoAudioWorkletNode | null>;
 	createFFTNode(context: BaseAudioContext, fftUtils: typeof FFTUtils, name?: string, factory?: LooseFaustDspFactory, fftOptions?: Partial<FaustFFTOptionsData>, processorName?: string, processorOptions?: Record<string, any>): Promise<FaustMonoAudioWorkletNode | null>;
+	private createFFTNodeAux;
+	/** The FFT node of a processor module loaded from a `blob:` URL */
+	private createFFTBlobNode;
 	createAudioWorkletProcessor(name?: string, factory?: LooseFaustDspFactory, processorName?: string): Promise<{
 		new (options: AudioWorkletNodeOptions): AudioWorkletProcessor;
 		prototype: AudioWorkletProcessor;
@@ -2204,7 +2466,9 @@ export declare class FaustPolyDspGenerator implements IFaustPolyDspGenerator {
 	compile(compiler: IFaustCompiler, name: string, dspCodeAux: string, args: string, effectCodeAux?: string): Promise<this | null>;
 	addSoundfiles(soundfileMap: Record<string, AudioData$1>): void;
 	getSoundfileList(): string[];
+	createNode<SP extends boolean = false>(context: BaseAudioContext, options: FaustPolyNodeOptions<SP>): Promise<SP extends true ? FaustPolyScriptProcessorNode | null : FaustPolyAudioWorkletNode | null>;
 	createNode<SP extends boolean = false>(context: BaseAudioContext, voices: number, name?: string, voiceFactory?: LooseFaustDspFactory, mixerModule?: WebAssembly.Module, effectFactory?: LooseFaustDspFactory | null, sp?: SP, bufferSize?: number, processorName?: string, processorOptions?: Record<string, any>): Promise<SP extends true ? FaustPolyScriptProcessorNode | null : FaustPolyAudioWorkletNode | null>;
+	private createNodeAux;
 	createAudioWorkletProcessor(name?: string, voiceFactory?: LooseFaustDspFactory, effectFactory?: LooseFaustDspFactory | null, processorName?: string): Promise<{
 		new (options: AudioWorkletNodeOptions): AudioWorkletProcessor;
 		prototype: AudioWorkletProcessor;
@@ -2223,8 +2487,48 @@ export declare class FaustDspGenerator implements IFaustDspGenerator {
 	 * or poly WebAudio node (ScriptProcessor or AudioWorklet depending on `sp`). Compilation uses a shared,
 	 * lazily-created libfaust instance to avoid repeatedly instantiating the WASM compiler.
 	 */
+	createFaustNode(context: BaseAudioContext, options: FaustNodeOptions): Promise<IFaustMonoWebAudioNode | IFaustPolyWebAudioNode | null>;
 	createFaustNode(context: BaseAudioContext, name: string, code: string, sp?: boolean, bufferSize?: number): Promise<IFaustMonoWebAudioNode | IFaustPolyWebAudioNode | null>;
+	private createFaustNodeAux;
 }
+/**
+ * One of the two binary files of libfaust-wasm: its bytes, or where to fetch
+ * them.
+ *
+ * A string or a `URL` is fetched with `fetch`, relative to the page in a
+ * browser. Node's `fetch` reads no `file:` URL: there, pass the bytes
+ * (`fs.readFileSync(...)`). A `Response`, or a `Blob`, is read whole.
+ */
+export type FaustModuleFile = ArrayBuffer | ArrayBufferView | Blob | Response | string | URL;
+/** The two binary files of libfaust-wasm, as `instantiateFaustModule` takes them. */
+export interface FaustModuleFiles {
+	/** `libfaust-wasm.wasm`, the compiler */
+	wasm: FaustModuleFile | Promise<FaustModuleFile>;
+	/** `libfaust-wasm.data`, the Faust libraries of its file system */
+	data: FaustModuleFile | Promise<FaustModuleFile>;
+}
+/**
+ * Instantiate libfaust from its emscripten module and its two binary files.
+ *
+ * `FaustModule` is the default export of `libfaust-wasm/libfaust-wasm.mjs`
+ * (the ES module form of `libfaust-wasm.js` this package ships), imported the
+ * ordinary way, so that the application's bundler or the browser loads it like
+ * any other module: unlike `instantiateFaustModuleFromFile`, nothing is
+ * imported from a `blob:` URL, and a Content Security Policy needs no `blob:`
+ * in `script-src`.
+ *
+ * ```js
+ * import FaustModule from '@grame/faustwasm/libfaust-wasm/libfaust-wasm.mjs';
+ * const faustModule = await instantiateFaustModule(FaustModule, {
+ *     wasm: '/libfaust-wasm.wasm',
+ *     data: '/libfaust-wasm.data'
+ * });
+ * ```
+ *
+ * @param FaustModule the emscripten module factory of libfaust-wasm
+ * @param files `libfaust-wasm.wasm` and `libfaust-wasm.data`, as bytes or URLs
+ */
+export declare const instantiateFaustModule: (FaustModule: FaustModuleFactory, files: FaustModuleFiles) => Promise<FaustModule>;
 
 export {
 	AudioData$1 as AudioData,
